@@ -202,11 +202,13 @@ class Background {
       const videoId = getVideoId(tab.url);
       if (videoId) this.applyAudioOnly(tabId, videoId);
     } else {
-      // Lift the quality cap, then reload so the player picks quality afresh.
+      // Lift the quality cap and remove the overlay in place, so playback
+      // continues from the same position. YouTube's player raises quality
+      // again on its own, which may take a few seconds.
       chrome.scripting
         .executeScript({ target: { tabId }, world: 'MAIN', func: restoreQualityInPage })
-        .catch((err) => console.error('Failed to restore quality:', err))
-        .finally(() => chrome.tabs.reload(tabId));
+        .catch((err) => console.error('Failed to restore quality:', err));
+      this.notifyContentScript(tabId, false);
     }
   };
 
