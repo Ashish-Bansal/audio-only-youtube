@@ -1,21 +1,27 @@
-import ytdl from './ytdl'
-
 import activeIcon19 from "data-base64:./assets/active-19.png"
 import activeIcon38 from "data-base64:./assets/active-38.png"
 import inactiveIcon19 from "data-base64:./assets/inactive-19.png"
 import inactiveIcon38 from "data-base64:./assets/inactive-38.png"
 
 /*
- * Per-tab audio-only state.
+ * How audio-only works
+ * --------------------
+ * YouTube no longer lets us reliably pull an audio-only stream (the old
+ * signature-decoding approach broke). Instead, for each tab in audio-only
+ * mode we:
+ *   1. ask YouTube's own player to stay at its lowest quality ("tiny",
+ *      i.e. 144p), by running a small function in the page's main world;
+ *   2. tell the content script to hide the video and show the thumbnail.
+ * Video is still streamed, but at the smallest size YouTube offers.
  *
- * - The default for tabs the user hasn't toggled comes from
- *   `audio_only_youtube_disabled` in chrome.storage.local (the same key
- *   older versions used as a global switch, so existing preferences carry
- *   over). It can be changed on the options page.
+ * Per-tab state
+ * -------------
+ * - Tabs the user hasn't toggled follow a default stored under
+ *   `audio_only_youtube_disabled` in chrome.storage.local (the key older
+ *   versions used as a global switch). It can be changed on the options page.
  * - Clicking the toolbar icon stores an override for that tab only, in
- *   chrome.storage.session (one key per tab). Session storage outlives the
- *   MV3 service worker being stopped while idle and is cleared when the
- *   browser closes, which matches the lifetime of tab IDs.
+ *   chrome.storage.session (one key per tab). Session storage survives the
+ *   MV3 service worker being stopped and is cleared when the browser closes.
  * - The toolbar icon is set per tab, so each tab shows its own state.
  */
 
@@ -34,11 +40,73 @@ const isYouTubeUrl = (url?: string) => {
   }
 };
 
+const getVideoId = (url?: string) => {
+  if (!isYouTubeUrl(url)) return null;
+  try {
+    return new URL(url!).searchParams.get('v');
+  } catch {
+    return null;
+  }
+};
+
+// ---- functions injected into the YouTube page (main world) ---------------
+// These run inside the page, not here, so they must be self-contained.
+
+function capQualityInPage() {
+  const LOWEST = 'tiny';
+  const w = window as any;
+  const apply = () => {
+    const player = document.getElementById('movie_player') as any;
+    if (!player || typeof player.setPlaybackQualityRange !== 'function') {
+      return false;
+    }
+    try {
+      if (
+        typeof player.getPlaybackQuality !== 'function' ||
+        player.getPlaybackQuality() !== LOWEST
+      ) {
+        player.setPlaybackQualityRange(LOWEST, LOWEST);
+      }
+    } catch (e) {}
+    return true;
+  };
+
+  // The player may not exist yet; retry for up to ~10 s.
+  if (!apply()) {
+    let tries = 0;
+    const retry = setInterval(() => {
+      if (apply() || ++tries > 40) clearInterval(retry);
+    }, 250);
+  }
+  // YouTube can raise quality again later (e.g. on the next video); re-assert.
+  if (!w.__aoyQualityTimer) {
+    w.__aoyQualityTimer = setInterval(apply, 5000);
+  }
+}
+
+function restoreQualityInPage() {
+  const w = window as any;
+  if (w.__aoyQualityTimer) {
+    clearInterval(w.__aoyQualityTimer);
+    w.__aoyQualityTimer = null;
+  }
+  // YouTube remembers the last chosen quality here; drop our forced value.
+  try {
+    localStorage.removeItem('yt-player-quality');
+  } catch (e) {}
+  const player = document.getElementById('movie_player') as any;
+  if (player && typeof player.setPlaybackQualityRange === 'function') {
+    try {
+      player.setPlaybackQualityRange('tiny', 'highres');
+    } catch (e) {}
+  }
+}
+
 class Background {
   constructor() {
     // MV3: listeners must be registered synchronously at startup so that
     // events which wake the service worker are not missed. Each handler
-    // checks the tab's state itself instead of listeners being added/removed.
+    // checks the tab's state itself.
     chrome.tabs.onUpdated.addListener(this.onTabUpdated);
     chrome.tabs.onRemoved.addListener(this.onTabRemoved);
     chrome.tabs.onReplaced.addListener(this.onTabReplaced);
@@ -101,6 +169,25 @@ class Background {
     }
   };
 
+  // ---- applying audio-only to a tab --------------------------------------
+
+  applyAudioOnly = (tabId: number, videoId: string) => {
+    console.info('Audio Only Youtube: audio-only for video', videoId, 'in tab', tabId);
+    chrome.scripting
+      .executeScript({ target: { tabId }, world: 'MAIN', func: capQualityInPage })
+      .catch((err) => console.error('Failed to cap quality:', err));
+    this.notifyContentScript(tabId, true);
+  };
+
+  // The content script may not have loaded yet on a fresh page; retry briefly.
+  notifyContentScript = (tabId: number, audioOnly: boolean, attempt = 0) => {
+    chrome.tabs.sendMessage(tabId, { audioOnly }).catch(() => {
+      if (attempt < 6) {
+        setTimeout(() => this.notifyContentScript(tabId, audioOnly, attempt + 1), 500);
+      }
+    });
+  };
+
   // ---- event handlers ----------------------------------------------------
 
   onActionClicked = async (tab: chrome.tabs.Tab) => {
@@ -115,23 +202,35 @@ class Background {
 
     if (enabled) {
       // Switch the current video to audio-only without reloading the page.
-      this.applyAudioOnly(tabId, tab.url!);
+      const videoId = getVideoId(tab.url);
+      if (videoId) this.applyAudioOnly(tabId, videoId);
     } else {
-      // Getting the video stream back needs a fresh page load.
-      chrome.tabs.reload(tabId);
+      // Lift the quality cap, then reload so the player picks quality afresh.
+      chrome.scripting
+        .executeScript({ target: { tabId }, world: 'MAIN', func: restoreQualityInPage })
+        .catch((err) => console.error('Failed to restore quality:', err))
+        .finally(() => chrome.tabs.reload(tabId));
     }
   };
 
-  onTabUpdated = async (tabId: number, changeInfo: chrome.tabs.TabChangeInfo) => {
+  onTabUpdated = async (
+    tabId: number,
+    changeInfo: chrome.tabs.TabChangeInfo,
+    tab?: chrome.tabs.Tab
+  ) => {
     // Tab-specific icons can be reset when a tab navigates; re-apply.
     if (changeInfo.status === 'loading') {
       this.setIcon(await this.isEnabledForTab(tabId), tabId);
     }
 
-    if (!changeInfo.url || !isYouTubeUrl(changeInfo.url)) return;
+    // Act when the URL changes (including YouTube's in-page navigation) and
+    // again when a page finishes loading, by which time the player exists.
+    const url = changeInfo.url ?? (changeInfo.status === 'complete' ? tab?.url : undefined);
+    const videoId = getVideoId(url);
+    if (!videoId) return;
     if (!(await this.isEnabledForTab(tabId))) return;
 
-    this.applyAudioOnly(tabId, changeInfo.url);
+    this.applyAudioOnly(tabId, videoId);
   };
 
   onTabRemoved = (tabId: number) => {
@@ -154,53 +253,6 @@ class Background {
   ) => {
     if (areaName === 'local' && DEFAULT_DISABLED_KEY in changes) {
       this.refreshAllIcons(!changes[DEFAULT_DISABLED_KEY].newValue);
-    }
-  };
-
-  // ---- audio-only --------------------------------------------------------
-
-  applyAudioOnly = async (tabId: number, url: string) => {
-    const videoId = new URL(url).searchParams.get('v');
-    if (!videoId) return;
-    console.info('Fetching audio only for video ID', videoId);
-
-    try {
-      const info = await ytdl.getInfo(videoId, {});
-      const typedInfo = info as {videoDetails: {isLive: boolean}, formats: [{url: string; container: string; hasAudio: boolean; hasVideo: boolean; isLive: boolean}]}
-      if (!typedInfo) {
-        console.error('No video info found');
-        return;
-      }
-      if (typedInfo.videoDetails.isLive) {
-        console.info('Video is live, skipping');
-        return;
-      }
-      console.info('Video Info for', videoId, info);
-
-      for (const item of typedInfo.formats) {
-        if (item.hasAudio && !item.hasVideo) {
-          try {
-            const response = await fetch(item.url, {method: 'HEAD'});
-            if (response.ok) {
-              // The user may have switched this tab off while we were fetching.
-              if (!(await this.isEnabledForTab(tabId))) return;
-              console.info('Audio only format found for video', videoId, item.url);
-              chrome.tabs.sendMessage(tabId, {
-                url: item.url,
-              }).catch(() => {
-                // No content script in this tab (yet).
-              });
-              return;
-            }
-          } catch (err) {
-            continue;
-          }
-        }
-      }
-
-      console.error('No audio only format found');
-    } catch (err) {
-      console.error('Error getting video info:', err);
     }
   };
 }
