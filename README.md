@@ -11,12 +11,12 @@ Note: video is still streamed, at the smallest size YouTube offers; this is not 
 
 1. Install the extension from the [Chrome Web Store](https://chrome.google.com/webstore/detail/audio-only-youtube/pkocpiliahoaohbolmkelakpiphnllog).
 2. 📌 Pin the extension to your toolbar by opening the Extensions menu (the puzzle piece icon) and clicking the pin next to "Audio Only Youtube".
-3. Navigate to any YouTube video; the extension will automatically enable audio-only mode for videos.
+3. Navigate to any YouTube video. New tabs play video normally unless you turn on "Audio-only in new tabs" on the options page.
 4. Toggle audio-only mode for the current tab by clicking the extension icon. Each tab has its own setting, and the icon shows the state of the tab you're looking at:
-   - If you click it when audio-only mode is ON (chromatic icon), the icon turns **Grayscale** and that tab reloads so you can watch the video normally. Other tabs are not affected.
-   - Clicking it again turns the icon chromatic and switches that tab back to audio-only.
+   - Clicking it while video is playing (**Grayscale** icon) turns the icon chromatic and switches that tab to audio-only, without reloading. Other tabs are not affected.
+   - Clicking it again turns the icon grayscale and reloads that tab so you can watch the video normally.
 5. Use the **Replay** button the extension adds to the player controls to loop the current track.
-6. Choose whether tabs start in audio-only mode with the "Audio-only by default" switch on the extension's options page. Tabs you have toggled yourself keep their own setting until they are closed.
+6. Choose whether new tabs start in audio-only mode with the "Audio-only in new tabs" switch on the extension's options page. Tabs you have toggled yourself keep their own setting until they are closed.
 
 ## Contribute
 

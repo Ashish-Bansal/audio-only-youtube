@@ -17,15 +17,17 @@ import inactiveIcon38 from "data-base64:./assets/inactive-38.png"
  * Per-tab state
  * -------------
  * - Tabs the user hasn't toggled follow a default stored under
- *   `audio_only_youtube_disabled` in chrome.storage.local (the key older
- *   versions used as a global switch). It can be changed on the options page.
+ *   `audio_only_by_default` in chrome.storage.local. It is off unless the
+ *   user turns it on in the options page, so new tabs play video normally.
+ *   (Older versions' global switch, `audio_only_youtube_disabled`, is no
+ *   longer read.)
  * - Clicking the toolbar icon stores an override for that tab only, in
  *   chrome.storage.session (one key per tab). Session storage survives the
  *   MV3 service worker being stopped and is cleared when the browser closes.
  * - The toolbar icon is set per tab, so each tab shows its own state.
  */
 
-const DEFAULT_DISABLED_KEY = 'audio_only_youtube_disabled';
+const DEFAULT_KEY = 'audio_only_by_default';
 const TAB_KEY_PREFIX = 'audio_only_tab_';
 
 const tabKey = (tabId: number) => `${TAB_KEY_PREFIX}${tabId}`;
@@ -119,13 +121,8 @@ class Background {
   // ---- state -------------------------------------------------------------
 
   getDefaultEnabled = async (): Promise<boolean> => {
-    const values = await chrome.storage.local.get(DEFAULT_DISABLED_KEY);
-    const disabled = values[DEFAULT_DISABLED_KEY];
-    if (typeof disabled === 'undefined') {
-      await chrome.storage.local.set({ [DEFAULT_DISABLED_KEY]: false });
-      return true;
-    }
-    return !disabled;
+    const values = await chrome.storage.local.get(DEFAULT_KEY);
+    return values[DEFAULT_KEY] === true;
   };
 
   getTabOverride = async (tabId: number): Promise<boolean | undefined> => {
@@ -251,8 +248,8 @@ class Background {
     changes: { [key: string]: chrome.storage.StorageChange },
     areaName: string
   ) => {
-    if (areaName === 'local' && DEFAULT_DISABLED_KEY in changes) {
-      this.refreshAllIcons(!changes[DEFAULT_DISABLED_KEY].newValue);
+    if (areaName === 'local' && DEFAULT_KEY in changes) {
+      this.refreshAllIcons(changes[DEFAULT_KEY].newValue === true);
     }
   };
 }

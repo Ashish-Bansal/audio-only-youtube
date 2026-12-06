@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react"
 import './options.css'
 
-const DEFAULT_DISABLED_KEY = 'audio_only_youtube_disabled'
+const DEFAULT_KEY = 'audio_only_by_default'
 
 function OptionsPage() {
 	const [showThumbnail, setShowThumbnail] = useState(false)
-	const [defaultAudioOnly, setDefaultAudioOnly] = useState(true)
+	const [defaultAudioOnly, setDefaultAudioOnly] = useState(false)
 
 	useEffect(() => {
 		chrome.storage.sync.get(
@@ -16,8 +16,8 @@ function OptionsPage() {
 			setShowThumbnail(items.showThumbnail);
 		  }
 		);
-		chrome.storage.local.get(DEFAULT_DISABLED_KEY, function(items) {
-			setDefaultAudioOnly(!items[DEFAULT_DISABLED_KEY]);
+		chrome.storage.local.get(DEFAULT_KEY, function(items) {
+			setDefaultAudioOnly(items[DEFAULT_KEY] === true);
 		});
 	}, [])
 
@@ -30,7 +30,7 @@ function OptionsPage() {
 	}
 
 	function saveDefaultAudioOnly(enabled: boolean) {
-		chrome.storage.local.set({ [DEFAULT_DISABLED_KEY]: !enabled });
+		chrome.storage.local.set({ [DEFAULT_KEY]: enabled });
 		setDefaultAudioOnly(enabled);
 	}
 
@@ -50,7 +50,7 @@ function OptionsPage() {
 				</label>
 			</div>
 			<div className="show-thumbnail-switch-container">
-				<div>Audio-only by default:</div>
+				<div>Audio-only in new tabs:</div>
 				<label className="show-thumbnail-switch">
 					<input
 						type="checkbox"
