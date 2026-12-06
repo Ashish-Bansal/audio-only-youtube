@@ -1,32 +1,82 @@
-.audio_only_div {
+/* Covers the (invisible) video while in audio-only mode. */
+.audio_only_overlay {
+  position: absolute;
+  inset: 0;
   z-index: 10;
-  color: #FFF;
-  cursor: pointer;
-  position: relative;
-  font-size: 18px;
-  font-family: Roboto, Arial, Helvetica, sans-serif;
-  text-shadow: #00000080 0 0 2px;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  background-color: #000;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-size: cover;
   pointer-events: none;
 }
 
-#movie_player:active .audio_only_div {
-  display: none !important;
-}
-
 .alert_text {
-  position: relative;
-  top: 10%;
+  padding: 24px 16px 0;
   text-align: center;
   color: #f8f8f8;
-
-  /* Text outline/shadow for better visibility on any background */
-  text-shadow:
-    0px 1px 2px rgba(0, 0, 0, 0.8),
-    0px -1px 2px rgba(0, 0, 0, 0.8),
-    1px 0px 2px rgba(0, 0, 0, 0.8),
-    -1px 0px 2px rgba(0, 0, 0, 0.8);
-
-  /* Optional: makes text slightly bolder for better readability */
+  font-family: Roboto, Arial, Helvetica, sans-serif;
+  font-size: 18px;
   font-weight: 600;
-  ;
+  /* Outline so the text reads on any thumbnail. */
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.8),
+    0 -1px 2px rgba(0, 0, 0, 0.8),
+    1px 0 2px rgba(0, 0, 0, 0.8),
+    -1px 0 2px rgba(0, 0, 0, 0.8);
+}
+
+/* "Replay" (loop) button in the player controls. */
+.aoy_loop_button {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  vertical-align: top;
+  width: auto !important;
+  padding: 0 10px !important;
+  border: none !important;
+  background: none !important;
+}
+
+.aoy_loop_button svg {
+  width: 24px;
+  height: 100%;
+}
+
+.aoy_loop_button svg path {
+  fill: #fff;
+  transition: fill 0.1s;
+}
+
+.aoy_loop_label {
+  margin-left: 5px;
+  color: #fff;
+  font-family: "YouTube Sans", Roboto, Arial, sans-serif;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: normal;
+  transition: color 0.1s;
+}
+
+.aoy_loop_button:hover svg path {
+  fill: #e0e0e0;
+}
+.aoy_loop_button:hover .aoy_loop_label {
+  color: #e0e0e0;
+}
+
+.aoy_loop_button--active svg path {
+  fill: #3ea6ff;
+}
+.aoy_loop_button--active .aoy_loop_label {
+  color: #3ea6ff;
+}
+
+.aoy_loop_button--active:hover svg path {
+  fill: #7cc4ff;
+}
+.aoy_loop_button--active:hover .aoy_loop_label {
+  color: #7cc4ff;
 }
